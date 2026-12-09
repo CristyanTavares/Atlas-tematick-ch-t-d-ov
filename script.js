@@ -46,11 +46,28 @@ function isCheckoutUrl(value) {
     return false;
   }
 }
+function appendUrlParams(rawUrl) {
+  const search = window.location.search;
+  if (!search) return rawUrl;
+  try {
+    const url = new URL(rawUrl, window.location.href);
+    const currentParams = new URLSearchParams(search);
+    currentParams.forEach((value, key) => {
+      url.searchParams.set(key, value);
+    });
+    return url.toString();
+  } catch (error) {
+    const cleanSearch = search.replace(/^\?/, '');
+    if (!cleanSearch) return rawUrl;
+    return rawUrl + (rawUrl.includes('?') ? '&' : '?') + cleanSearch;
+  }
+}
 const checkoutButtons = [...document.querySelectorAll('[data-checkout]')];
 checkoutButtons.forEach(a => {
   const configured = window.CHECKOUT_LINKS && window.CHECKOUT_LINKS[a.dataset.checkout];
   // Empty values and placeholders must not overwrite a real link edited in HTML.
-  if (isCheckoutUrl(configured)) a.href = configured.trim();
+  if (isCheckoutUrl(configured)) a.href = appendUrlParams(configured.trim());
+  else if (isCheckoutUrl(a.getAttribute('href'))) a.href = appendUrlParams(a.getAttribute('href').trim());
 });
 function trackInitiateCheckout(button, onComplete) {
   const eventId = window.crypto && typeof window.crypto.randomUUID === 'function'
@@ -90,6 +107,7 @@ document.addEventListener('click', event => {
   const link = event.target.closest && event.target.closest('a');
   if (!link) return;
   const href = link.getAttribute('href') || '';
+  const normalClick = !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0;
   if (link.hasAttribute('data-checkout')) {
     const now = Date.now();
     const last = lastCheckoutClick.get(link);
@@ -98,8 +116,8 @@ document.addEventListener('click', event => {
       return;
     }
     lastCheckoutClick.set(link, now);
-    const normalClick = !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0;
     const externalCheckout = /^https?:\/\//i.test(href);
+    const targetUrl = externalCheckout ? appendUrlParams(href) : href;
     let navigate;
     if (normalClick && externalCheckout && link.target !== '_blank' && !link.hasAttribute('download')) {
       event.preventDefault();
@@ -107,16 +125,22 @@ document.addEventListener('click', event => {
       navigate = () => {
         if (navigated) return;
         navigated = true;
-        window.location.assign(href);
+        window.location.href = targetUrl;
       };
       window.setTimeout(navigate, 700);
     }
     trackInitiateCheckout(link, navigate);
+    return;
   }
   if (href.startsWith('#')) {
     event.preventDefault();
     const target = document.getElementById(href.slice(1));
     if (target) target.scrollIntoView({behavior: 'smooth'});
+    return;
+  }
+  if (normalClick && !event.defaultPrevented && /^https?:\/\//i.test(href) && link.target !== '_blank' && !link.hasAttribute('download')) {
+    event.preventDefault();
+    window.location.href = appendUrlParams(href);
   }
 });
 
